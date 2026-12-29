@@ -4,14 +4,25 @@ use patharg::InputArg;
 use std::process::ExitCode;
 use sudoku::Puzzle;
 
+/// Action selected by the command line, before reading any puzzle input.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Command {
-    Run { pretty: bool, infile: InputArg },
+    /// Read and solve one puzzle.
+    Run {
+        /// Print borders and spacing using the alternate display format.
+        pretty: bool,
+        /// Source of the puzzle, defaulting to standard input.
+        infile: InputArg,
+    },
+    /// Print usage and option descriptions.
     Help,
+    /// Print the package name and version.
     Version,
 }
 
 impl Command {
+    /// Parse options and at most one input path.  Help and version requests
+    /// take effect immediately, without parsing the remaining arguments.
     fn from_parser(mut parser: Parser) -> Result<Command, lexopt::Error> {
         let mut pretty = false;
         let mut infile: Option<InputArg> = None;
@@ -32,6 +43,8 @@ impl Command {
         })
     }
 
+    /// Run the selected action.  An unsolvable puzzle returns a failure exit
+    /// code.  Reading or parsing the input can instead return an error.
     fn run(self) -> anyhow::Result<ExitCode> {
         match self {
             Command::Run { pretty, infile } => {

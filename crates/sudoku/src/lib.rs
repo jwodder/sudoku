@@ -3,6 +3,7 @@ use std::ops::Deref;
 use std::str::FromStr;
 use thiserror::Error;
 
+/// Horizontal border between bands of three rows in the alternate display.
 static DIVIDER: &str = "+-----+-----+-----+";
 
 /// An unsolved Sudoku puzzle.
@@ -63,13 +64,17 @@ impl Puzzle {
     }
 }
 
+/// Working copy of a puzzle and the constraints used while backtracking.
 struct InProgress {
+    /// Clues and tentative digits, with zero for each unfilled cell.
     puzzle: [[u8; 9]; 9],
+    /// A clue has `None` for the entire search.  Each initially empty cell
+    /// keeps its counts even while it holds a tentative digit.
     obstructions: [[Option<Obstruction>; 9]; 9],
-    // None = cell in input puzzle was already filled
 }
 
 impl InProgress {
+    /// Mark the clues as fixed and count their effects on the empty cells.
     fn new(p: &Puzzle) -> Self {
         let mut scratch = Self {
             obstructions: [[Some(Obstruction::new()); 9]; 9],
@@ -86,6 +91,7 @@ impl InProgress {
         scratch
     }
 
+    /// Apply `func` to the counts at row `y`, column `x`, skipping fixed clues.
     fn adjust_obstruction<F>(&mut self, func: &F, y: usize, x: usize)
     where
         F: Fn(&mut Obstruction),
@@ -95,6 +101,8 @@ impl InProgress {
         }
     }
 
+    /// Visit each mutable peer of `(y, x)` exactly once.  After visiting the
+    /// row and column, only four cells of the same 3×3 region remain.
     fn foreach_obstructed<F>(&mut self, func: F, y: usize, x: usize)
     where
         F: Fn(&mut Obstruction),
@@ -117,55 +125,68 @@ impl InProgress {
         self.adjust_obstruction(&func, y0 + (t1 + 2) % 3, x0 + (t2 + 2) % 3);
     }
 
+    /// Record a digit in its peers' counts after placing it at `(y, x)`.
     fn add_obstruction(&mut self, y: usize, x: usize) {
         let num = self.puzzle[y][x];
         self.foreach_obstructed(|o| o.add(num), y, x);
     }
 
+    /// Undo a placement in its peers' counts before clearing `(y, x)`.
     fn remove_obstruction(&mut self, y: usize, x: usize) {
         let num = self.puzzle[y][x];
         self.foreach_obstructed(|o| o.remove(num), y, x);
     }
 }
 
-/// Counts the amount of cells (max value 3) of each numeric value that
-/// "obstruct" a given cell
+/// Counts of peers blocking each digit at one cell.  A digit can occur in
+/// several peers, so removing one placement during backtracking need not
+/// make that digit available.  Index zero holds the count for digit 1.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 struct Obstruction([u8; 9]);
 
 impl Obstruction {
+    /// Start with all nine digits available.
     fn new() -> Self {
         Obstruction([0; 9])
     }
 
+    /// Count one more peer containing `number` (1 through 9).
     fn add(&mut self, number: u8) {
         self.0[usize::from(number) - 1] += 1;
     }
 
+    /// Undo one previous call to [`Self::add`] for `number`.
     fn remove(&mut self, number: u8) {
         self.0[usize::from(number) - 1] -= 1;
     }
 
+    /// Return the number of peers containing `number`.  Zero permits placement.
     fn for_number(&self, number: u8) -> u8 {
         self.0[usize::from(number) - 1]
     }
 
+    /// Whether every digit is blocked by exactly three peers.
     fn is_full(&self) -> bool {
         self.0.iter().all(|&x| x == 3)
     }
 }
 
+/// Row-major cursor used both to fill the puzzle and to revisit earlier
+/// guesses.  Advancing past the bottom right cell leaves the cursor at `None`.
 struct Coords(Option<(usize, usize)>);
 
 impl Coords {
+    /// Start at the top left cell.
     fn new() -> Coords {
         Coords(Some((0, 0)))
     }
 
+    /// Return the current zero-based `(row, column)`, if any.
     fn get(&self) -> Option<(usize, usize)> {
         self.0
     }
 
+    /// Move right, wrapping to the start of the next row.
     fn advance(&mut self) {
         if let Some((mut i, mut j)) = self.0 {
             j += 1;
@@ -181,6 +202,8 @@ impl Coords {
         }
     }
 
+    /// Move to the preceding cell and return its coordinates.  If the cursor
+    /// is at the first cell or past the end, leave it unchanged and return `None`.
     fn retreat(&mut self) -> Option<(usize, usize)> {
         let (mut i, mut j) = self.0?;
         j = if let Some(j2) = j.checked_sub(1) {
